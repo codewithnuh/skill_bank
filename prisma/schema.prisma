@@ -12,3 +12,304 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+enum SkillCategory {
+  HOME_GARDEN
+  TECH
+  EDUCATION
+  CREATIVE
+  FOOD
+  WELLNESS
+  TRANSPORT
+  PET_CARE
+}
+
+enum ExchangeStatus {
+  PENDING     // Request sent, waiting for response
+  ACCEPTED    // Provider accepted, exchange in progress
+  COMPLETED   // Both parties marked done
+  DECLINED    // Provider declined
+  CANCELLED   // Requester cancelled before acceptance
+}
+
+enum NotificationType {
+  NEW_MATCH           // A mutual match was found
+  REQUEST_RECEIVED    // Someone sent you an exchange request
+  REQUEST_ACCEPTED    // Your request was accepted
+  REQUEST_DECLINED    // Your request was declined
+  REQUEST_CANCELLED   // A request to you was cancelled
+  EXCHANGE_COMPLETED  // An exchange was marked complete
+  REVIEW_RECEIVED     // Someone left you a review
+  BADGE_EARNED        // User earned an achievement badge
+  SKILL_GAP_ALERT     // Neighborhood needs a skill you have
+}
+
+enum BadgeType {
+  FIRST_EXCHANGE      // Completed first exchange
+  FIVE_EXCHANGES      // Completed 5 exchanges
+  TEN_EXCHANGES       // Completed 10 exchanges
+  TOP_RATED           // Maintained 5 star average (min 5 reviews)
+  VERIFIED_NEIGHBOR   // Completed 3+ exchanges
+  HELPFUL_NEIGHBOR    // Accepted 10+ incoming requests
+  SKILL_SHARER        // Listed 5 different skills
+  QUICK_RESPONDER     // Responded to requests within 1 hour (avg)
+}
+
+enum Availability {
+  WEEKDAYS
+  WEEKENDS
+  EVENINGS
+  MORNINGS
+  FLEXIBLE
+  BY_APPOINTMENT
+}
+
+enum ExchangeFormat {
+  IN_PERSON
+  VIRTUAL
+  EITHER
+}
+
+// ============================================
+// USER
+// ============================================
+
+model User {
+  id           String   @id @default(cuid())
+  clerkId      String   @unique
+  email        String   @unique
+  name         String
+  photoUrl     String?
+  bio          String?  @db.VarChar(300)
+  neighborhood String?
+  zipCode      String?
+  city         String?
+  isVerified   Boolean  @default(false) // true after 3+ completed exchanges
+  isActive     Boolean  @default(true)  // soft delete flag
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  skillsOffered     UserSkillOffered[]
+  skillsNeeded      UserSkillNeeded[]
+  sentExchanges     Exchange[]         @relation("Requester")
+  receivedExchanges Exchange[]         @relation("Provider")
+  reviewsGiven      Review[]           @relation("Reviewer")
+  reviewsReceived   Review[]           @relation("Reviewee")
+  notifications     Notification[]
+  badges            UserBadge[]
+  reportsMade       Report[]           @relation("Reporter")
+  reportsReceived   Report[]           @relation("Reported")
+
+  @@map("users")
+}
+
+// ============================================
+// SKILLS
+// ============================================
+
+model Skill {
+  id          String        @id @default(cuid())
+  name        String        @unique
+  category    SkillCategory
+  icon        String?       // emoji e.g. "🔧"
+  description String?       // what this skill involves
+  isActive    Boolean       @default(true)
+  createdAt   DateTime      @default(now())
+
+  // Relations
+  usersOffering      UserSkillOffered[]
+  usersNeeding       UserSkillNeeded[]
+  offeredInExchanges Exchange[]         @relation("OfferedSkill")
+  neededInExchanges  Exchange[]         @relation("NeededSkill")
+
+  @@map("skills")
+}
+
+// What skills a user can offer to others
+model UserSkillOffered {
+  id           String       @id @default(cuid())
+  userId       String
+  skillId      String
+  description  String?      @db.VarChar(200) // custom note about their offering
+  availability Availability @default(FLEXIBLE)
+  yearsExp     Int?         // years of experience (optional)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  // Relations
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  skill Skill @relation(fields: [skillId], references: [id])
+
+  @@unique([userId, skillId]) // user can only offer same skill once
+  @@map("user_skills_offered")
+}
+
+// What skills a user is looking for from others
+model UserSkillNeeded {
+  id          String   @id @default(cuid())
+  userId      String
+  skillId     String
+  description String?  @db.VarChar(200) // what specifically they need help with
+  urgency     String?  // "asap", "this_month", "no_rush"
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  skill Skill @relation(fields: [skillId], references: [id])
+
+  @@unique([userId, skillId]) // user can only need same skill once
+  @@map("user_skills_needed")
+}
+
+// ============================================
+// EXCHANGES
+// ============================================
+
+model Exchange {
+  id             String         @id @default(cuid())
+  requesterId    String
+  providerId     String
+  offeredSkillId String         // skill the requester is bringing
+  neededSkillId  String         // skill the requester wants in return
+  message        String         @db.VarChar(300)
+  status         ExchangeStatus @default(PENDING)
+  format         ExchangeFormat @default(EITHER)
+
+  // Scheduling (optional)
+  proposedDays   String[]       // e.g. ["monday", "saturday"]
+  agreedDate     DateTime?      // confirmed meetup/session time
+
+  // Two-sided completion (both must mark done)
+  requesterDone  Boolean        @default(false)
+  providerDone   Boolean        @default(false)
+
+  // Timestamps
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  acceptedAt     DateTime?
+  completedAt    DateTime?
+
+  // Relations
+  requester    User             @relation("Requester", fields: [requesterId], references: [id])
+  provider     User             @relation("Provider", fields: [providerId], references: [id])
+  offeredSkill Skill            @relation("OfferedSkill", fields: [offeredSkillId], references: [id])
+  neededSkill  Skill            @relation("NeededSkill", fields: [neededSkillId], references: [id])
+  reviews      Review[]
+  messages     ExchangeMessage[]
+
+  @@map("exchanges")
+}
+
+// Simple message thread inside an exchange
+model ExchangeMessage {
+  id         String   @id @default(cuid())
+  exchangeId String
+  senderId   String   // clerkId or userId of sender
+  content    String   @db.VarChar(1000)
+  isRead     Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  // Relations
+  exchange Exchange @relation(fields: [exchangeId], references: [id], onDelete: Cascade)
+
+  @@map("exchange_messages")
+}
+
+// ============================================
+// REVIEWS
+// ============================================
+
+model Review {
+  id         String   @id @default(cuid())
+  exchangeId String
+  reviewerId String
+  revieweeId String
+  rating     Int      // 1 to 5 stars
+  comment    String?  @db.VarChar(500)
+  isPublic   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  // Relations
+  exchange Exchange @relation(fields: [exchangeId], references: [id])
+  reviewer User     @relation("Reviewer", fields: [reviewerId], references: [id])
+  reviewee User     @relation("Reviewee", fields: [revieweeId], references: [id])
+
+  @@unique([exchangeId, reviewerId]) // one review per person per exchange
+  @@map("reviews")
+}
+
+// ============================================
+// NOTIFICATIONS
+// ============================================
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  type      NotificationType
+  title     String
+  message   String
+  isRead    Boolean          @default(false)
+  actionUrl String?          // deep link e.g. "/exchanges/abc123"
+  data      Json?            // extra metadata { exchangeId, matchUserId, etc }
+  createdAt DateTime         @default(now())
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notifications")
+}
+
+// ============================================
+// BADGES / ACHIEVEMENTS
+// ============================================
+
+model Badge {
+  id          String    @id @default(cuid())
+  type        BadgeType @unique
+  name        String    // "First Exchange"
+  description String    // "Completed your very first skill exchange"
+  icon        String    // "🤝"
+  createdAt   DateTime  @default(now())
+
+  // Relations
+  userBadges UserBadge[]
+
+  @@map("badges")
+}
+
+model UserBadge {
+  id       String   @id @default(cuid())
+  userId   String
+  badgeId  String
+  earnedAt DateTime @default(now())
+
+  // Relations
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  badge Badge @relation(fields: [badgeId], references: [id])
+
+  @@unique([userId, badgeId]) // each badge earned only once per user
+  @@map("user_badges")
+}
+
+// ============================================
+// SAFETY / REPORTING
+// ============================================
+
+model Report {
+  id          String   @id @default(cuid())
+  reporterId  String
+  reportedId  String
+  reason      String   // "spam" | "no_show" | "inappropriate" | "scam"
+  description String?  @db.VarChar(500)
+  isResolved  Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  // Relations
+  reporter User @relation("Reporter", fields: [reporterId], references: [id])
+  reported User @relation("Reported", fields: [reportedId], references: [id])
+
+  @@map("reports")
+}
