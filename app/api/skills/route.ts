@@ -6,8 +6,8 @@ import { skillsQuerySchema } from "@/lib/validations";
 // ─── GET /api/skills ──────────────────────────────────────────────────────────
 // Returns all skills — supports ?category= and ?search= filters
 export async function GET(req: Request) {
-  const { userId: clerkId } = await auth();
-  if (!clerkId) return errorResponse("Unauthorized", 401);
+  // const { userId: clerkId } = await auth();
+  // if (!clerkId) return errorResponse("Unauthorized", 401);
 
   const { searchParams } = new URL(req.url);
   const { data: query, error } = validateQuery(searchParams, skillsQuerySchema);

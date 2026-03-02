@@ -6,13 +6,13 @@ import { successResponse, errorResponse } from "@/lib/api";
 // Returns computed reputation stats for any user
 export async function GET(
   _req: Request,
-  { params }: { params: { id: string } },
+  { params }: { params: Promise<{ id: string }> },
 ) {
   const { userId: clerkId } = await auth();
   if (!clerkId) return errorResponse("Unauthorized", 401);
-
+  const id = (await params).id;
   const user = await db.user.findUnique({
-    where: { id: params.id, isActive: true },
+    where: { id, isActive: true },
   });
   if (!user) return errorResponse("User not found", 404);
 

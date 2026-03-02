@@ -55,6 +55,7 @@ enum BadgeType {
   QUICK_RESPONDER     // Responded to requests within 1 hour (avg)
 }
 
+
 enum Availability {
   WEEKDAYS
   WEEKENDS

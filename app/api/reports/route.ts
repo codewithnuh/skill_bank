@@ -44,7 +44,7 @@ export async function POST(req: Request) {
     data: {
       reporterId: user.id,
       reportedId: data.reportedId,
-      reason: data.reason,
+      reason: data.reason
       description: data.description,
     },
   });
